@@ -4,3 +4,5 @@ shaders/
 textures/
 # Exercise sheets + solutions (local study material)
 exercises/
+# macOS folder metadata
+.DS_Store

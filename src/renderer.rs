@@ -1353,7 +1353,13 @@ impl Renderer {
             )?;
             self.egui_texture = Some((image, memory, view));
             // Point the egui set's binding 0 at the new atlas (clamp sampler: no wrap at the edges)
-            write_image_descriptor(&self.device, self.egui_descriptor_set, 0, self.post_sampler, view);
+            write_image_descriptor(
+                &self.device,
+                self.egui_descriptor_set,
+                0,
+                self.post_sampler,
+                view,
+            );
         }
         Ok(())
     }
