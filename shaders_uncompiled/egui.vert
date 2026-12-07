@@ -16,9 +16,18 @@ layout(push_constant) uniform Push {
 layout(location = 0) out vec2 out_uv;
 layout(location = 1) out vec4 out_colour;
 
+// sRGB-encoded (what egui sends) → linear light (the sRGB swapchain encodes our output again)
+// Both formulas computed for all 3 channels, step + mix pick the right one per channel (no branching)
+vec3 srgb_to_linear(vec3 c) {
+    vec3 low = c / 12.92;
+    vec3 high = pow((c + 0.055) / 1.055, vec3(2.4));
+    return mix(low, high, step(vec3(0.04045), c));
+}
+
 void main() {
     out_uv = in_uv;
-    out_colour = in_colour;
+    // rgb decoded; alpha untouched (it's coverage, never sRGB-encoded)
+    out_colour = vec4(srgb_to_linear(in_colour.rgb), in_colour.a);
 
     // Points → clip space: 0..size becomes -1..+1 (y already points down in Vulkan, like egui)
     vec2 clip = 2.0 * in_pos / push.size - 1.0;

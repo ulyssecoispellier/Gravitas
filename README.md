@@ -212,7 +212,7 @@ Physically based light with multiple bounces.
 | Moons with real gravity instead of rails (now possible: they sit inside their planet's Hill sphere) | ⬜ |
 | Precision at real scale: camera-relative positions (f64 on the CPU, small f32 offsets on the GPU) + reversed infinite depth | ✅ |
 | Focus a body: the camera follows it (Tab / Shift+Tab), pan offset kept around it | ✅ |
-| Collapsible *Celestial Bodies* panel (egui) listing every planet and its satellites; click one to fly there | 🚧 |
+| Collapsible *Celestial Bodies* panel (egui) listing every planet and its satellites; click one to fly there (own egui renderer: font atlas + patches, scissors, sRGB) | ✅ |
 | Camera flight between bodies: constant-speed zoom out, cruise, constant-speed zoom in, following both moving bodies | ✅ |
 | Time speed that adapts to the focused body, so fast moons stay watchable | ⬜ |
 
