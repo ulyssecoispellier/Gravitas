@@ -45,11 +45,11 @@ pub(super) fn create_swapchain(
         })
         .unwrap_or(formats[0]);
 
-    // Present mode: prefer MAILBOX, otherwise FIFO (always available)
+    // Present mode: IMMEDIATE = no vsync (uncapped fps, may tear); FIFO = vsync, always available
     let present_mode = present_modes
         .iter()
         .cloned()
-        .find(|m| *m == vk::PresentModeKHR::MAILBOX)
+        .find(|m| *m == vk::PresentModeKHR::IMMEDIATE)
         .unwrap_or(vk::PresentModeKHR::FIFO);
 
     // Size: usually the window's. u32::MAX means "you choose", so clamp the window size to what's allowed
