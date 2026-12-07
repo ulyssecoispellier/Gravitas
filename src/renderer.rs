@@ -7,7 +7,7 @@
 //! This file tells the story (setup, drawing a frame, cleanup). The helpers live in sub-files:
 //! `instance`, `device`, `swapchain`, `pipeline` and `resources` (buffers and images).
 
-use anyhow::{Ok, Result, anyhow};
+use anyhow::{Result, anyhow};
 use bytemuck::Zeroable;
 use egui::TextureId::Managed;
 use egui::TexturesDelta;
@@ -695,6 +695,8 @@ impl Renderer {
     /// Draws one frame. Each body is drawn with its own transform matrix.
     ///
     /// Wait for the previous frame → get a swapchain image → record commands → submit → present.
+    ///
+    /// Returns `true` when the swapchain is stale (out of date / suboptimal) and must be rebuilt by the caller.
     pub fn draw_frame(
         &mut self,
         pushes: &[PushConstants],
@@ -705,12 +707,11 @@ impl Renderer {
         bodies: &BodiesUniform,
         egui_triangles: &[egui::ClippedPrimitive],
         pixels_per_point: f32,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         unsafe {
-            // 1. Wait until the GPU has finished the previous frame, then re-arm the fence
+            // 1. Wait until the GPU has finished the previous frame
             self.device
                 .wait_for_fences(&[self.in_flight], true, u64::MAX)?;
-            self.device.reset_fences(&[self.in_flight])?;
 
             // Copy this frame's bodies into the uniform buffer
             let ptr = self.device.map_memory(
@@ -723,15 +724,20 @@ impl Renderer {
             self.device.unmap_memory(self.bodies_memory);
 
             // 2. Get the next swapchain image. The GPU signals `image_available` when it's really free
-            let index = self
-                .device
-                .acquire_next_image_khr(
-                    self.swapchain.handle,
-                    u64::MAX,
-                    self.image_available,
-                    vk::Fence::null(),
-                )?
-                .0 as usize;
+            let index = match self.device.acquire_next_image_khr(
+                self.swapchain.handle,
+                u64::MAX,
+                self.image_available,
+                vk::Fence::null(),
+            ) {
+                Ok((img_nb, _)) => img_nb as usize,
+                Err(vk::ErrorCode::OUT_OF_DATE_KHR) => return Ok(true),
+                Err(e) => return Err(e.into()),
+            };
+
+            // Re-arm the fence only now: from here a submit is guaranteed to signal it again.
+            // (Resetting it before an early `return` would make the next wait hang forever.)
+            self.device.reset_fences(&[self.in_flight])?;
 
             // 3. Record this frame's commands
             self.device
@@ -812,11 +818,22 @@ impl Renderer {
                 .swapchains(swapchains)
                 .image_indices(image_indices);
 
-            self.device
-                .queue_present_khr(self.graphics_queue, &present_info)?;
+            // Stale swapchain (window changed): SUBOPTIMAL = shown but should be rebuilt, OUT_OF_DATE = not shown.
+            // Either way the caller rebuilds it. The work was already submitted, so returning early is safe here.
+            let result = self
+                .device
+                .queue_present_khr(self.graphics_queue, &present_info);
+            let stale = matches!(
+                result,
+                Ok(vk::SuccessCode::SUBOPTIMAL_KHR) | Err(vk::ErrorCode::OUT_OF_DATE_KHR)
+            );
+            if stale {
+                return Ok(true);
+            }
+            result?;
         }
 
-        Ok(())
+        Ok(false)
     }
 
     /// Records all the drawing commands for one frame into the command buffer.

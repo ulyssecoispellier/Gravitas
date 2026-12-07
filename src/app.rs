@@ -710,7 +710,7 @@ impl ApplicationHandler for App {
                         bodies_data.blockers[i][0] = mask;
                     }
 
-                    renderer
+                    let stale = renderer
                         .draw_frame(
                             // Mesh planets, or none (the ray pass draws them)
                             if self.show_meshes { &pushes } else { &[] },
@@ -722,6 +722,13 @@ impl ApplicationHandler for App {
                             pixels_per_point,
                         )
                         .unwrap();
+
+                    // The swapchain no longer matches the window (driver said OUT_OF_DATE / SUBOPTIMAL): rebuild it
+                    if stale {
+                        if let Some(window) = &self.window {
+                            renderer.recreate_swapchain(window).unwrap();
+                        }
+                    }
                 }
 
                 // Ask for the next frame: this keeps the loop going

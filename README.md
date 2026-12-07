@@ -235,7 +235,7 @@ Measured: ~70 ms per frame (≈14 fps) with Earth filling the view, on a Retina 
 ### 💻 Cross-platform (Windows · Linux · macOS)
 | | Status |
 |---|---|
-| Handle `ERROR_OUT_OF_DATE_KHR` / `SUBOPTIMAL_KHR` in `draw_frame` (acquire + present): rebuild the swapchain and skip the frame instead of crashing on resize/minimize | ⬜ |
+| Handle `ERROR_OUT_OF_DATE_KHR` / `SUBOPTIMAL_KHR` in `draw_frame` (acquire + present): rebuild the swapchain and skip the frame instead of crashing on resize/minimize | ✅ |
 | Don't draw while the window is minimized (size 0) | ⬜ |
 | Pick the swapchain format and present mode from what the driver offers, with fallbacks | ⬜ |
 | Load textures relative to the executable / project, not the current folder | ⬜ |
