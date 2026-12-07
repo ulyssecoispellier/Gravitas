@@ -220,6 +220,23 @@ vec3 bounce_light(int self_index, vec3 point, float r1, float r2) {
     return total;
 }
 
+// Chapman function (approximation): how much longer the path through an exponential atmosphere
+// gets as the Sun goes down (1 overhead, grows towards the horizon). x = distance from centre / H
+float chapman(float x, float mu) {return sqrt(PI * x / 2) / ((sqrt(PI * x / 2) - 1) * mu + 1);}
+// Amount of air between a point and space, towards the Sun (same unit as the old light_depth)
+// r = distance from the planet's centre, mu = cos(Sun angle from straight up), R = planet radius, H = scale height
+float air_to_sun(float r, float mu, float R, float H) {
+    if (mu >= 0.0) {
+        // Sun above the local horizon: the light comes straight down through the air
+        return (H / R) * exp(-(r - R) / H) * chapman(r / H, mu);
+    }
+    // Sun just below the local horizon: the light dips down to a lowest point, then climbs back up
+    float r_low = r * sqrt(1.0 - mu * mu);
+    float from_low = (H / R) * exp(-(r_low - R) / H) * chapman(r_low / H, 0.0);
+    float our_side = (H / R) * exp(-(r - R) / H) * chapman(r / H, -mu);
+    return 2.0 * from_low - our_side;
+}
+
 void main() {
     // The point far away behind this pixel, in the world (screen → world)
     vec4 far = inverse(push.view_proj) * vec4(screen_pos, 1.0, 1.0);
@@ -323,17 +340,9 @@ void main() {
             // Other bodies eclipsing the Sun for this sample (e.g. Titan in Saturn's shadow)
             float vis = sun_visibility(p, i);
 
-            // Light march: optical depth from p to the top of the atmosphere, towards the Sun
-            vec2 light = ray_sphere_both(p, sun_dir, body.xyz, R * atmo.w);
-            // max: at the very top of a thin atmosphere, rounding can report a miss (-1): no air left to cross
-            float l_ds = max(light.y, 0.0) / LIGHT_STEPS;
-            float light_depth = 0.0;
-            
-            for (int l = 0; l < LIGHT_STEPS; l++) {
-                vec3 q = p + sun_dir * (l + jitter) * l_ds;
-                float l_height = length(q - body.xyz) - R;
-                light_depth += exp(-l_height / H) * l_ds / R;
-            }
+            // Air between p and the Sun, in one formula instead of a march (Chapman, see air_to_sun)
+            float mu_sun = dot(normalize(p - body.xyz), sun_dir); // cos of the Sun's angle from straight up
+            float light_depth = air_to_sun(R + height, mu_sun, R, H);
 
             // Beer–Lambert through both gases: fraction of each colour surviving Sun → p → camera
             vec3 T = exp(-(atmo.rgb + haze.rgb) * (view_depth + light_depth));
