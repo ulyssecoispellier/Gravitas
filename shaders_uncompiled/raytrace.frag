@@ -19,6 +19,7 @@ layout(set = 0, binding = 1) uniform Bodies {
     vec4 colours[16];
     vec4 atmospheres[16]; // rgb = scattering strength per colour (β), w = outer radius ÷ planet radius (0 = none)
     vec4 haze[16];        // rgb = Mie β (dust, droplets), w = forward bias g
+    uvec4 blockers[16];   // eclipse culling: bit j of .x = body j might hide the Sun from this body
 } all_bodies;
 
 layout(set = 0, binding = 2) uniform sampler2D sky;
@@ -65,15 +66,19 @@ vec2 ray_sphere_both(vec3 origin, vec3 dir, vec3 center, float radius) {
 
 // Fraction of the Sun visible from `point` (1 = all, 0 = fully eclipsed), soft cones from every body but `skip`
 float sun_visibility(vec3 point, int skip) {
+    // Eclipse culling: the bodies that might hide the Sun from this one (bitmask built by the CPU)
+    uint mask = all_bodies.blockers[skip].x;
+    // Nobody can: the Sun is fully visible, skip the whole loop (most pixels, most frames)
+    if (mask == 0u) { return 1.0; }
     vec3 light_dir = normalize(push.sun.xyz - point);
     float sun_dist = length(push.sun.xyz - point);
     float vis = 1.0;
 
-    for (int i = 1; i < 16; i++) {   // from 1: body 0 is the Sun itself
+    for (int i = 1; i < 16; i++) {
         vec4 other = all_bodies.bodies[i];
 
         if (other.w == 0.0) { continue; }
-        if (i == skip) { continue; }
+        if ((mask & (1u << i)) == 0u) { continue; }   // not a possible blocker for this body
 
         vec3 to_blocker = other.xyz - point;
         float blocker_dist = length(to_blocker);

@@ -647,6 +647,48 @@ impl ApplicationHandler for App {
                             [moon.haze[0], moon.haze[1], moon.haze[2], moon.haze[3]];
                     }
 
+                    // Eclipse culling: for each body i, the bodies j close enough to the line i → Sun
+                    // to hide part of the Sun (bitmask). The shader only checks those.
+                    let sun_pos = Vec3::new(bodies_data.bodies[0][0], bodies_data.bodies[0][1], bodies_data.bodies[0][2]);
+                    let sun_radius = bodies_data.bodies[0][3];
+
+                    for i in 1..16 {
+                        let pos_i = Vec3::new(bodies_data.bodies[i][0], bodies_data.bodies[i][1], bodies_data.bodies[i][2]);
+                        let radius_i = bodies_data.bodies[i][3];
+                        if radius_i == 0.0 {
+                            continue;
+                        }
+                        // The whole body, atmosphere included (factor 0 = no atmosphere → just the body)
+                        let outer_i = radius_i * bodies_data.atmospheres[i][3].max(1.0);
+
+                        let to_sun = sun_pos - pos_i;
+                        let sun_dist = to_sun.length();
+                        let sun_dir = to_sun / sun_dist;
+
+                        let mut mask = 0u32;
+                        for j in 1..16 {
+                            let radius_j = bodies_data.bodies[j][3];
+                            if j == i || radius_j == 0.0 {
+                                continue;
+                            }
+                            let pos_j = Vec3::new(bodies_data.bodies[j][0], bodies_data.bodies[j][1], bodies_data.bodies[j][2]);
+                            let d = pos_j - pos_i;
+
+                            // Q1 + Q2: in front of i, towards the Sun, and closer than the Sun
+                            let along = d.dot(sun_dir);
+                            if along <= 0.0 || along > sun_dist {
+                                continue;
+                            }
+                            // Q3: inside the tube (it widens a little: the Sun is a disc, not a point)
+                            let perp = (d - sun_dir * along).length();
+                            let reach = radius_j + outer_i + along * sun_radius / sun_dist;
+                            if perp < reach {
+                                mask |= 1 << j;
+                            }
+                        }
+                        bodies_data.blockers[i][0] = mask;
+                    }
+                    
                     renderer
                         .draw_frame(
                             // Mesh planets, or none (the ray pass draws them)

@@ -114,6 +114,9 @@ pub struct BodiesUniform {
     pub atmospheres: [[f32; 4]; MAX_BODIES],
     /// rgb = Mie scattering strength per colour (β), w = forward bias g
     pub haze: [[f32; 4]; MAX_BODIES],
+    /// Eclipse culling: bit j of `.x` = body j might hide the Sun from this body (0 = nothing to check).
+    /// y, z, w unused (each uniform array element takes 16 bytes)
+    pub blockers: [[u32; 4]; MAX_BODIES],
 }
 
 /// Owns every Vulkan object. Created once by `new`, cleaned up by `Drop`.
