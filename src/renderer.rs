@@ -21,6 +21,7 @@ use vulkanalia::vk::{
 use vulkanalia::window as vk_window;
 use winit::window::Window;
 
+use crate::atmosphere::{LUT_SIZE, optical_depth_table};
 use crate::mesh::uv_sphere;
 use crate::renderer::pipeline::create_egui_pipeline;
 
@@ -212,6 +213,12 @@ pub struct Renderer {
     sky_image: vk::Image,
     sky_memory: vk::DeviceMemory,
     sky_view: vk::ImageView,
+    /// Atmosphere lookup tables: 16 layers (one per GPU slot) of 64×64 optical depths towards the Sun
+    lut_image: vk::Image,
+    /// The memory behind `lut_image`
+    lut_memory: vk::DeviceMemory,
+    /// How the ray shader sees `lut_image` (a 2D array)
+    lut_view: vk::ImageView,
     /// Sampler for the Earth and sky textures: u wraps (longitude), v clamped (poles)
     sampler: vk::Sampler,
     /// Sampler for the scene image in the post pass: clamps on every edge (the screen does not wrap)
@@ -231,7 +238,7 @@ pub struct Renderer {
 
 impl Renderer {
     /// Sets up everything needed to draw. Called once, when the window is created.
-    pub fn new(window: &Window) -> Result<Self> {
+    pub fn new(window: &Window, tops: &[f32; 16]) -> Result<Self> {
         // 1. Connect to Vulkan
         let loader = unsafe { LibloadingLoader::new(LIBRARY)? };
         let _entry = unsafe { Entry::new(loader) }.map_err(|e| anyhow!("{}", e))?;
@@ -336,12 +343,19 @@ impl Renderer {
             .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
             .descriptor_count(1)
             .stage_flags(vk::ShaderStageFlags::FRAGMENT);
+        // Binding 3: the atmosphere lookup tables (2D array, one layer per GPU slot), fragment shader
+        let lut_binding = vk::DescriptorSetLayoutBinding::builder()
+            .binding(3)
+            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::FRAGMENT);
         let descriptor_set_layout = unsafe {
             device.create_descriptor_set_layout(
                 &vk::DescriptorSetLayoutCreateInfo::builder().bindings(&[
                     sampler_binding,
                     bodies_binding,
                     sky_binding,
+                    lut_binding,
                 ]),
                 None,
             )?
@@ -446,6 +460,21 @@ impl Renderer {
             vk::Format::R8G8B8A8_SRGB,
         )?;
 
+        // Atmosphere lookup tables: one 64×64 layer per GPU slot (zeros where there's no atmosphere),
+        // half-floats so the GPU can blend between cells (32-bit floats can't be filtered on Apple GPUs)
+        let mut lut_data = Vec::new();
+        for &top in tops {
+            if top > 0.0 {
+                for value in optical_depth_table(top) {
+                    lut_data.push(half::f16::from_f32(value));
+                }
+            } else {
+                for _ in 0..LUT_SIZE * LUT_SIZE {
+                    lut_data.push(half::f16::ZERO);
+                }
+            }
+        }
+
         let sky = image::open("textures/sky.exr")?.to_rgba32f();
         let (sky_width, sky_height) = sky.dimensions();
         let sky_floats = sky.into_raw();
@@ -464,6 +493,20 @@ impl Renderer {
             sky_height,
             1,
             HDR_FORMAT,
+        )?;
+
+        // Upload: 64×64 cells × 16 layers, one 16-bit float per cell
+        let (lut_image, lut_memory, lut_view) = create_texture(
+            &instance,
+            &device,
+            physical_device,
+            graphics_queue,
+            command_pool,
+            &lut_data,
+            LUT_SIZE as u32,
+            LUT_SIZE as u32,
+            16,
+            vk::Format::R16_SFLOAT,
         )?;
 
         // Sampler: linear filtering, u wraps around the sphere, v clamped at the poles
@@ -486,10 +529,10 @@ impl Renderer {
             .mipmap_mode(vk::SamplerMipmapMode::LINEAR);
         let post_sampler = unsafe { device.create_sampler(&post_sampler_info, None)? };
 
-        // Descriptor pool: 3 sets (planets, post, egui), each with 2 image + sampler slots and 1 uniform buffer
+        // Descriptor pool: 3 sets (planets, post, egui), each with 3 image + sampler slots and 1 uniform buffer
         let pool_size = vk::DescriptorPoolSize::builder()
             .type_(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .descriptor_count(6);
+            .descriptor_count(9);
         let uniform_pool_size = vk::DescriptorPoolSize::builder()
             .type_(vk::DescriptorType::UNIFORM_BUFFER)
             .descriptor_count(3);
@@ -512,6 +555,7 @@ impl Renderer {
         }[0];
         write_image_descriptor(&device, descriptor_set, 0, sampler, texture_view);
         write_image_descriptor(&device, descriptor_set, 2, sampler, sky_view);
+        write_image_descriptor(&device, descriptor_set, 3, post_sampler, lut_view);
 
         // Binding 1 of the planets' set → the bodies buffer
         let buffer_info = vk::DescriptorBufferInfo::builder()
@@ -632,6 +676,9 @@ impl Renderer {
             sky_image,
             sky_memory,
             sky_view,
+            lut_image,
+            lut_memory,
+            lut_view,
             sampler,
             post_sampler,
             descriptor_set_layout,
@@ -1184,7 +1231,10 @@ impl Renderer {
                         self.command_buffer,
                         0,
                         &[vk::Rect2D::builder()
-                            .offset(vk::Offset2D { x: min_x as i32, y: min_y as i32 })
+                            .offset(vk::Offset2D {
+                                x: min_x as i32,
+                                y: min_y as i32,
+                            })
                             .extent(vk::Extent2D { width, height })],
                     );
 
@@ -1429,6 +1479,9 @@ impl Drop for Renderer {
             self.device.destroy_image_view(self.texture_view, None);
             self.device.destroy_image(self.texture_image, None);
             self.device.free_memory(self.texture_memory, None);
+            self.device.destroy_image_view(self.lut_view, None);
+            self.device.destroy_image(self.lut_image, None);
+            self.device.free_memory(self.lut_memory, None);
             self.device.destroy_image_view(self.sky_view, None);
             self.device.destroy_image(self.sky_image, None);
             self.device.free_memory(self.sky_memory, None);

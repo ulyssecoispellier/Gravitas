@@ -24,12 +24,13 @@ layout(set = 0, binding = 1) uniform Bodies {
 
 layout(set = 0, binding = 2) uniform sampler2D sky;
 layout(set = 0, binding = 0) uniform sampler2DArray planet_texture;
+// Atmosphere lookup tables (set 0, binding 3): optical depth towards the Sun, one layer per GPU slot
+layout(set = 0, binding = 3) uniform sampler2DArray air_lut;
 
 // How bright the Sun is compared with a lit planet (HDR: can be much more than 1.0)
 const float SUN_INTENSITY = 4.0;
 const float PI = 3.14159265;
 const int VIEW_STEPS = 32; // samples along the view ray inside an atmosphere
-const int LIGHT_STEPS = 8; // samples along each sample's ray towards the Sun
 const int BOUNCE_SAMPLES = 8; // aimed rays per nearby body, for the bounce light
 
 // Distance along the ray to the nearest hit, or -1.0 if it misses (same as ray.rs)
@@ -340,9 +341,12 @@ void main() {
             // Other bodies eclipsing the Sun for this sample (e.g. Titan in Saturn's shadow)
             float vis = sun_visibility(p, i);
 
-            // Air between p and the Sun, in one formula instead of a march (Chapman, see air_to_sun)
+            // Air between p and the Sun: read from the precomputed table (exact, 128-step march done once
+            // on the CPU; air_to_sun is the analytic Chapman version, kept for comparison)
             float mu_sun = dot(normalize(p - body.xyz), sun_dir); // cos of the Sun's angle from straight up
-            float light_depth = air_to_sun(R + height, mu_sun, R, H);
+            float u = (mu_sun + 1) / 2;                 // columns: Sun angle, -1..1 → 0..1
+            float v = height / (R * (atmo.w - 1));      // rows: ground → top of the atmosphere
+            float light_depth = texture(air_lut, vec3(u, v, float(i))).r;
 
             // Beer–Lambert through both gases: fraction of each colour surviving Sun → p → camera
             vec3 T = exp(-(atmo.rgb + haze.rgb) * (view_depth + light_depth));

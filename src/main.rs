@@ -8,6 +8,7 @@ use crate::app::App;
 
 // The modules (one file each) that make up the program
 mod app;
+mod atmosphere;
 mod camera;
 mod mesh;
 mod physics;

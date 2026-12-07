@@ -311,8 +311,17 @@ impl ApplicationHandler for App {
             None,
         ));
 
+        // Atmosphere size (w) of every GPU slot, for the renderer's lookup tables
+        let mut tops = [0.0f32; 16];
+        for (i, body) in BODIES.iter().enumerate() {
+            tops[i + 1] = body.atmosphere[3];
+        }
+        for (m, moon) in MOONS.iter().enumerate() {
+            tops[m + 9] = moon.atmosphere[3];
+        }
+        self.renderer = Some(Renderer::new(&window, &tops).unwrap());
+
         // The renderer needs the window, to draw into it
-        self.renderer = Some(Renderer::new(&window).unwrap());
         self.window = Some(window);
 
         // Ask for the first frame. Each frame then asks for the next one (macOS won't do it for us)
@@ -649,11 +658,19 @@ impl ApplicationHandler for App {
 
                     // Eclipse culling: for each body i, the bodies j close enough to the line i → Sun
                     // to hide part of the Sun (bitmask). The shader only checks those.
-                    let sun_pos = Vec3::new(bodies_data.bodies[0][0], bodies_data.bodies[0][1], bodies_data.bodies[0][2]);
+                    let sun_pos = Vec3::new(
+                        bodies_data.bodies[0][0],
+                        bodies_data.bodies[0][1],
+                        bodies_data.bodies[0][2],
+                    );
                     let sun_radius = bodies_data.bodies[0][3];
 
                     for i in 1..16 {
-                        let pos_i = Vec3::new(bodies_data.bodies[i][0], bodies_data.bodies[i][1], bodies_data.bodies[i][2]);
+                        let pos_i = Vec3::new(
+                            bodies_data.bodies[i][0],
+                            bodies_data.bodies[i][1],
+                            bodies_data.bodies[i][2],
+                        );
                         let radius_i = bodies_data.bodies[i][3];
                         if radius_i == 0.0 {
                             continue;
@@ -671,7 +688,11 @@ impl ApplicationHandler for App {
                             if j == i || radius_j == 0.0 {
                                 continue;
                             }
-                            let pos_j = Vec3::new(bodies_data.bodies[j][0], bodies_data.bodies[j][1], bodies_data.bodies[j][2]);
+                            let pos_j = Vec3::new(
+                                bodies_data.bodies[j][0],
+                                bodies_data.bodies[j][1],
+                                bodies_data.bodies[j][2],
+                            );
                             let d = pos_j - pos_i;
 
                             // Q1 + Q2: in front of i, towards the Sun, and closer than the Sun
@@ -688,7 +709,7 @@ impl ApplicationHandler for App {
                         }
                         bodies_data.blockers[i][0] = mask;
                     }
-                    
+
                     renderer
                         .draw_frame(
                             // Mesh planets, or none (the ray pass draws them)
