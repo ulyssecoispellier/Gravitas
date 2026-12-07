@@ -343,7 +343,9 @@ void main() {
             float phase_r = 3 / (16 * PI) * (1 + mu * mu);
             // Mie phase (Henyey–Greenstein): strongly forward, a bright halo around the Sun
             float g = haze.w;
-            float phase_m = (1.0 - g * g) / ( (4.0 * PI) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+            // x^1.5 written as x * sqrt(x): same value, much cheaper than pow
+            float x = 1.0 + g * g - 2.0 * g * mu;
+            float phase_m = (1.0 - g * g) / ( (4.0 * PI) * x * sqrt(x));
 
             // Light scattered at p, dimmed on both legs (distances in planet radii, the same unit as β)
             scatter_r += density * ds / R * T * phase_r * vis;

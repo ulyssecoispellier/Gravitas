@@ -221,10 +221,10 @@ Measured: ~70 ms per frame (≈14 fps) with Earth filling the view, on a Retina 
 
 | | Gain | Status |
 |---|---|---|
-| Measure first: toggle bloom / atmospheres / sample counts to see where the GPU time goes | — | ⬜ |
+| Measure first: toggle bloom / atmospheres / sample counts to see where the GPU time goes (Earth view: eclipse checks were half the frame, light march ~15%) | — | ✅ |
 | Separable bloom: blur horizontally, then vertically (66 reads per pixel instead of 169: radius 16, spacing 1.5), with one extra image and pass | ~2.5× on bloom, no grain | ✅ |
 | Atmosphere transmittance LUT: precompute the air towards the Sun (height × Sun angle) in a small 2D texture, instead of an 8-step march per sample (Bruneton / Hillaire) | ~5–8× on atmospheres | ⬜ |
-| Eclipse culling: the CPU lists, for each body, the few bodies that can shadow it (usually 0 or 1), instead of 16 bodies with asin/acos per pixel and per atmosphere sample | big on every lit pixel | ⬜ |
+| Eclipse culling: the CPU lists, for each body, the few bodies that can shadow it (usually 0 or 1), instead of 16 bodies with asin/acos per pixel and per atmosphere sample | big on every lit pixel | ✅ (Earth view: 19 → 35 fps) |
 | Eclipse quick-reject: skip a body with one dot product when it's too far from the Sun in the sky, before any asin/acos | cheap first step before culling | ✅ |
 | Bounce phase skip: skip a source body's 8 bounce samples when we only see its night side (lit fraction from the Sun–body–point angle), and when it's entirely below our horizon | full bounce cost, about half the orbit | ⬜ |
 | Render scale: draw the 3D scene at half the Retina resolution, upscale in the post pass (H key; drawn into the top-left corner of the full-size images, so no recreation) | ~4× on the scene at 0.5, ~1.8× at 0.75 (H uses 0.75) | ✅ |
