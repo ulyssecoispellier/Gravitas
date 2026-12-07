@@ -1153,7 +1153,39 @@ impl Renderer {
                 );
 
                 // One draw per mesh: its own indices (0-based) land on its vertices thanks to vertex_offset
-                for &(_rect, first_index, index_count, vertex_offset) in draws {
+                for &(rect, first_index, index_count, vertex_offset) in draws {
+                    // Scissor box: the mesh's clip rectangle, points → pixels, kept on the screen
+                    let min_x = (rect.min.x * pixels_per_point)
+                        .clamp(0.0, self.swapchain.extent.width as f32)
+                        .round();
+                    let min_y = (rect.min.y * pixels_per_point)
+                        .clamp(0.0, self.swapchain.extent.height as f32)
+                        .round();
+                    let max_x = (rect.max.x * pixels_per_point)
+                        .clamp(0.0, self.swapchain.extent.width as f32)
+                        .round();
+                    let max_y = (rect.max.y * pixels_per_point)
+                        .clamp(0.0, self.swapchain.extent.height as f32)
+                        .round();
+
+                    let width = (max_x - min_x) as u32;
+                    let height = (max_y - min_y) as u32;
+
+                    // Entirely off screen: nothing to draw (and Vulkan wants a non-empty scissor)
+                    if width == 0 || height == 0 {
+                        continue;
+                    }
+
+                    // Only pixels inside the box are drawn from now on
+                    self.device.cmd_set_scissor(
+                        self.command_buffer,
+                        0,
+                        &[vk::Rect2D::builder()
+                            .offset(vk::Offset2D { x: min_x as i32, y: min_y as i32 })
+                            .extent(vk::Extent2D { width, height })],
+                    );
+
+                    // This mesh only: its indices, shifted onto its vertices by vertex_offset
                     self.device.cmd_draw_indexed(
                         self.command_buffer,
                         index_count,
