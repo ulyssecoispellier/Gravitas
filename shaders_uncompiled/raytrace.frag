@@ -30,6 +30,8 @@ layout(set = 0, binding = 3) uniform sampler2DArray air_lut;
 
 // How bright the Sun is compared with a lit planet (HDR: can be much more than 1.0)
 const float SUN_INTENSITY = 4.0;
+const float CITY_LIGHTS = 0.2; // brightness of Earth's city lights (artistic: real ones are millions of times dimmer than daylight)
+const float TWILIGHT = 0.05;   // sky glow after sunset on bodies with air (fades out 18° below the horizon)
 const float PI = 3.14159265;
 const int VIEW_STEPS = 32; // samples along the view ray inside an atmosphere
 const int BOUNCE_SAMPLES = 8; // aimed rays per nearby body, for the bounce light
@@ -110,8 +112,8 @@ vec3 rotate(vec4 q, vec3 v) {
     return v + q.w * t + cross(q.xyz, t);
 }
 
-// Surface colour of body `index` at `point`: its texture where it has one (colours.w = 1), else its base colour
-vec3 albedo(int index, vec3 point) {
+// Where `point` on body `index` falls on its map: (u, v) in 0..1, taking the body's rotation into account
+vec2 map_uv(int index, vec3 point) {
     // The planet is turned by spins[index]: turn the normal back the opposite way to find which spot
     // of the (unturned) map is here
     vec4 q = vec4(-all_bodies.spins[index].xyz, all_bodies.spins[index].w);
@@ -119,8 +121,15 @@ vec3 albedo(int index, vec3 point) {
     normal = rotate(q, normal);
     float pu = atan(normal.y, normal.x) / (2.0 * PI);
     float pv = acos(clamp(normal.z, -1.0, 1.0)) / PI;
+
+    return vec2(pu, pv);
+}
+
+// Surface colour of body `index` at `point`: its texture where it has one (colours.w = 1), else its base colour
+vec3 albedo(int index, vec3 point) {
+    vec2 uv = map_uv(index, point);
     float layer = float(index - 1);
-    vec3 tex = texture(planet_texture, vec3(pu, pv, layer)).rgb;
+    vec3 tex = texture(planet_texture, vec3(uv, layer)).rgb;
     return mix(all_bodies.colours[index].rgb, tex, all_bodies.colours[index].w);
 }
 
@@ -128,8 +137,22 @@ vec3 albedo(int index, vec3 point) {
 float sunlight(int index, vec3 point) {
     vec3 normal = normalize(point - all_bodies.bodies[index].xyz);
     vec3 light_dir = normalize(push.sun.xyz - point);
-    float brightness = max(dot(normal, light_dir), 0.0);
-    return brightness * sun_visibility(point, index);
+    // d = cos of the Sun's angle from straight up: 1 = overhead, 0 = on the horizon, -0.3 ≈ 18° below
+    float d = dot(normal, light_dir);
+    // Twilight: where there's air, the sky above still sees the Sun after sunset and lights the ground faintly
+    float twilight = 0.0;
+    // exp: same slope as the day side at the horizon (no visible band), ~0 by 18° below (d ≈ -0.3)
+    if (all_bodies.atmospheres[index].w > 0) {twilight = exp(min(d, 0.0) / TWILIGHT) * TWILIGHT;}
+    float brightness = max(d, 0.0);
+    return (brightness + twilight) * sun_visibility(point, index);
+}
+
+// Earth's city lights (night map = texture layer 15), fading in as sunlight fades out
+vec3 city_lights(vec3 point) {
+    vec2 uv = map_uv(3, point);
+    vec3 tex = texture(planet_texture, vec3(uv, 15.0)).rgb;
+    float night = 1.0 - smoothstep(0.0, 0.1, sunlight(3, point));
+    return tex * night * CITY_LIGHTS;
 }
 
 // Light that `point` on body `index` reflects from the Sun alone: textured albedo × sunlight
@@ -295,6 +318,10 @@ void main() {
 
         // Plus light bounced off the other bodies (Earthshine, Jupiter-shine…)
         light += albedo(best_index, hit) * bounce_light(best_index, hit, jitter, jitter2);
+        // Earth glows on its night side
+        if (best_index == 3) {
+            light += city_lights(hit);
+        }
 
         out_color = vec4(light, 1.0);
         

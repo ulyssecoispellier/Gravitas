@@ -186,7 +186,7 @@ Physically based light with multiple bounces.
 |---|---|
 | Earth: real 8k day map in the ray pass (UV from the hit normal) | ✅ |
 | Earth: normal map + specular (ocean glints) | ⬜ |
-| Earth: city lights on the night side (night map, shown where sunlight ≈ 0) | ⬜ |
+| Earth: city lights on the night side (night map, shown where sunlight ≈ 0) | ✅ |
 | Earth: cloud layer (8k clouds map) on top of the day map, so its average albedo is a realistic ~0.3 | ⬜ |
 | Real average albedos for every body's base colour (Moon ≈ 0.12, Venus ≈ 0.75, Europa ≈ 0.65…), needed for physical bounces | ⬜ |
 | Texture array: one layer per body (planets + moons), `colours.w` = layer index; base colour kept as albedo for bounces | ⬜ |

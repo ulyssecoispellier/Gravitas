@@ -51,7 +51,7 @@ pub const MAX_BODIES: usize = 16;
 /// Format of the scene image: 16-bit floats per channel, so light can go above 1.0 (HDR)
 const HDR_FORMAT: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 /// Albedo maps, one texture-array layer each, in GPU body-slot order (layer = slot − 1)
-const BODY_TEXTURES: [&str; 15] = [
+const BODY_TEXTURES: [&str; 16] = [
     "textures/mercury/albedo.jpg",
     "textures/venus/albedo.jpg",
     "textures/earth/albedo.jpg",
@@ -67,6 +67,8 @@ const BODY_TEXTURES: [&str; 15] = [
     "textures/jupiter/satellites/callisto/albedo.jpg",
     "textures/saturn/satellites/titan/albedo.jpg",
     "textures/neptune/satellites/triton/albedo.jpg",
+    // Layer 15 is not a body: Earth's night side (city lights), read by the ray shader where there's no sunlight
+    "textures/earth/night.jpg",
 ];
 
 /// The data sent to the shaders for each body drawn (through push constants).
