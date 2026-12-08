@@ -8,6 +8,7 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::raw_window_handle::HasWindowHandle;
 use winit::window::{Window, WindowId};
 
 use crate::camera::Camera;
@@ -546,187 +547,194 @@ impl ApplicationHandler for App {
                         .set_target(Self::body_pos(&self.bodies, self.sim_time, self.focus));
                 }
 
-                if let Some(renderer) = &mut self.renderer {
-                    let aspect = renderer.aspect();
+                // Minimized window = 0×0: there is no swapchain to draw into, so skip drawing (the sim keeps running)
+                let minimized = self.window.as_ref().map_or(false, |w| {
+                    w.inner_size().width == 0 || w.inner_size().height == 0
+                });
+                if !minimized {
+                    if let Some(renderer) = &mut self.renderer {
+                        let aspect = renderer.aspect();
 
-                    // The camera's lens, then its position
-                    let projection = self.camera.projection(aspect);
+                        // The camera's lens, then its position
+                        let projection = self.camera.projection(aspect);
 
-                    let view = self.camera.view();
-                    let eye = self.camera.eye();
+                        let view = self.camera.view();
+                        let eye = self.camera.eye();
 
-                    // Body 0 plays the star: everything is lit from its position
-                    let star_pos = self.bodies[0].pos() - eye;
+                        // Body 0 plays the star: everything is lit from its position
+                        let star_pos = self.bodies[0].pos() - eye;
 
-                    // One box of push constants per body: its matrix, its position, the light's position
-                    let pushes: Vec<PushConstants> = self
-                        .bodies
-                        .iter()
-                        .enumerate()
-                        .skip(1)
-                        .map(|(i, body)| {
+                        // One box of push constants per body: its matrix, its position, the light's position
+                        let pushes: Vec<PushConstants> = self
+                            .bodies
+                            .iter()
+                            .enumerate()
+                            .skip(1)
+                            .map(|(i, body)| {
+                                let pos = body.pos() - eye;
+                                // Right to left: scale the unit sphere to the body's radius, then move it into place
+                                let model =
+                                    Mat4::from_translation(Vec3 {
+                                        x: pos.x as f32,
+                                        y: pos.y as f32,
+                                        z: pos.z as f32,
+                                    }) * Mat4::from_scale(Vec3::splat(body.radius() as f32));
+
+                                PushConstants {
+                                    transform: (projection * view * model).to_cols_array(),
+                                    body_pos: [
+                                        pos.x as f32,
+                                        pos.y as f32,
+                                        pos.z as f32,
+                                        0.0, // unused (padding)
+                                    ],
+                                    light_pos: [
+                                        star_pos.x as f32,
+                                        star_pos.y as f32,
+                                        star_pos.z as f32,
+                                        0.0,
+                                    ],
+                                    info: [
+                                        body.radius() as f32,
+                                        // Glow flag (star)
+                                        if i == 0 { 1.0 } else { 0.0 },
+                                        // Texture flag (Earth)
+                                        if i == EARTH { 1.0 } else { 0.0 },
+                                        0.0,
+                                    ],
+                                    colour: [
+                                        self.colours[i][0],
+                                        self.colours[i][1],
+                                        self.colours[i][2],
+                                        0.0,
+                                    ],
+                                }
+                            })
+                            .collect();
+
+                        // Ray-tracing pass data: screen → world matrix, camera position, Sun (centre + radius)
+                        let ray_push = RayPushConstants {
+                            view_proj: (projection * view).to_cols_array(),
+                            camera_pos: [0.0, 0.0, 0.0, (self.frame % 65536) as f32],
+                            sun: [
+                                star_pos.x as f32,
+                                star_pos.y as f32,
+                                star_pos.z as f32,
+                                self.bodies[0].radius() as f32,
+                            ],
+                        };
+
+                        // Every body's position + radius, for the shadow rays (unused slots stay at radius 0)
+                        let mut bodies_data = BodiesUniform::zeroed();
+                        for (i, body) in self.bodies.iter().enumerate().take(MAX_BODIES) {
                             let pos = body.pos() - eye;
-                            // Right to left: scale the unit sphere to the body's radius, then move it into place
-                            let model = Mat4::from_translation(Vec3 {
-                                x: pos.x as f32,
-                                y: pos.y as f32,
-                                z: pos.z as f32,
-                            }) * Mat4::from_scale(Vec3::splat(body.radius() as f32));
+                            bodies_data.bodies[i] = [
+                                pos.x as f32,
+                                pos.y as f32,
+                                pos.z as f32,
+                                body.radius() as f32,
+                            ];
+                            bodies_data.colours[i] = [
+                                self.colours[i][0],
+                                self.colours[i][1],
+                                self.colours[i][2],
+                                if i == 0 { 0.0 } else { 1.0 },
+                            ];
+                            bodies_data.atmospheres[i] = self.atmospheres[i];
+                            bodies_data.haze[i] = self.haze[i];
+                        }
 
-                            PushConstants {
-                                transform: (projection * view * model).to_cols_array(),
-                                body_pos: [
-                                    pos.x as f32,
-                                    pos.y as f32,
-                                    pos.z as f32,
-                                    0.0, // unused (padding)
-                                ],
-                                light_pos: [
-                                    star_pos.x as f32,
-                                    star_pos.y as f32,
-                                    star_pos.z as f32,
-                                    0.0,
-                                ],
-                                info: [
-                                    body.radius() as f32,
-                                    // Glow flag (star)
-                                    if i == 0 { 1.0 } else { 0.0 },
-                                    // Texture flag (Earth)
-                                    if i == EARTH { 1.0 } else { 0.0 },
-                                    0.0,
-                                ],
-                                colour: [
-                                    self.colours[i][0],
-                                    self.colours[i][1],
-                                    self.colours[i][2],
-                                    0.0,
-                                ],
-                            }
-                        })
-                        .collect();
+                        // Moons on rails, in slots 9..15 (position from body_pos, relative to the camera)
+                        for (m, moon) in MOONS.iter().enumerate() {
+                            let slot = 1 + BODIES.len() + m;
+                            let pos = Self::body_pos(&self.bodies, self.sim_time, slot) - eye;
 
-                    // Ray-tracing pass data: screen → world matrix, camera position, Sun (centre + radius)
-                    let ray_push = RayPushConstants {
-                        view_proj: (projection * view).to_cols_array(),
-                        camera_pos: [0.0, 0.0, 0.0, (self.frame % 65536) as f32],
-                        sun: [
-                            star_pos.x as f32,
-                            star_pos.y as f32,
-                            star_pos.z as f32,
-                            self.bodies[0].radius() as f32,
-                        ],
-                    };
+                            bodies_data.bodies[slot] =
+                                [pos.x as f32, pos.y as f32, pos.z as f32, moon.radius as f32];
+                            bodies_data.colours[slot] =
+                                [moon.colour[0], moon.colour[1], moon.colour[2], 1.0];
+                            bodies_data.atmospheres[slot] = [
+                                moon.atmosphere[0],
+                                moon.atmosphere[1],
+                                moon.atmosphere[2],
+                                moon.atmosphere[3],
+                            ];
+                            bodies_data.haze[slot] =
+                                [moon.haze[0], moon.haze[1], moon.haze[2], moon.haze[3]];
+                        }
 
-                    // Every body's position + radius, for the shadow rays (unused slots stay at radius 0)
-                    let mut bodies_data = BodiesUniform::zeroed();
-                    for (i, body) in self.bodies.iter().enumerate().take(MAX_BODIES) {
-                        let pos = body.pos() - eye;
-                        bodies_data.bodies[i] = [
-                            pos.x as f32,
-                            pos.y as f32,
-                            pos.z as f32,
-                            body.radius() as f32,
-                        ];
-                        bodies_data.colours[i] = [
-                            self.colours[i][0],
-                            self.colours[i][1],
-                            self.colours[i][2],
-                            if i == 0 { 0.0 } else { 1.0 },
-                        ];
-                        bodies_data.atmospheres[i] = self.atmospheres[i];
-                        bodies_data.haze[i] = self.haze[i];
-                    }
-
-                    // Moons on rails, in slots 9..15 (position from body_pos, relative to the camera)
-                    for (m, moon) in MOONS.iter().enumerate() {
-                        let slot = 1 + BODIES.len() + m;
-                        let pos = Self::body_pos(&self.bodies, self.sim_time, slot) - eye;
-
-                        bodies_data.bodies[slot] =
-                            [pos.x as f32, pos.y as f32, pos.z as f32, moon.radius as f32];
-                        bodies_data.colours[slot] =
-                            [moon.colour[0], moon.colour[1], moon.colour[2], 1.0];
-                        bodies_data.atmospheres[slot] = [
-                            moon.atmosphere[0],
-                            moon.atmosphere[1],
-                            moon.atmosphere[2],
-                            moon.atmosphere[3],
-                        ];
-                        bodies_data.haze[slot] =
-                            [moon.haze[0], moon.haze[1], moon.haze[2], moon.haze[3]];
-                    }
-
-                    // Eclipse culling: for each body i, the bodies j close enough to the line i → Sun
-                    // to hide part of the Sun (bitmask). The shader only checks those.
-                    let sun_pos = Vec3::new(
-                        bodies_data.bodies[0][0],
-                        bodies_data.bodies[0][1],
-                        bodies_data.bodies[0][2],
-                    );
-                    let sun_radius = bodies_data.bodies[0][3];
-
-                    for i in 1..16 {
-                        let pos_i = Vec3::new(
-                            bodies_data.bodies[i][0],
-                            bodies_data.bodies[i][1],
-                            bodies_data.bodies[i][2],
+                        // Eclipse culling: for each body i, the bodies j close enough to the line i → Sun
+                        // to hide part of the Sun (bitmask). The shader only checks those.
+                        let sun_pos = Vec3::new(
+                            bodies_data.bodies[0][0],
+                            bodies_data.bodies[0][1],
+                            bodies_data.bodies[0][2],
                         );
-                        let radius_i = bodies_data.bodies[i][3];
-                        if radius_i == 0.0 {
-                            continue;
-                        }
-                        // The whole body, atmosphere included (factor 0 = no atmosphere → just the body)
-                        let outer_i = radius_i * bodies_data.atmospheres[i][3].max(1.0);
+                        let sun_radius = bodies_data.bodies[0][3];
 
-                        let to_sun = sun_pos - pos_i;
-                        let sun_dist = to_sun.length();
-                        let sun_dir = to_sun / sun_dist;
-
-                        let mut mask = 0u32;
-                        for j in 1..16 {
-                            let radius_j = bodies_data.bodies[j][3];
-                            if j == i || radius_j == 0.0 {
-                                continue;
-                            }
-                            let pos_j = Vec3::new(
-                                bodies_data.bodies[j][0],
-                                bodies_data.bodies[j][1],
-                                bodies_data.bodies[j][2],
+                        for i in 1..16 {
+                            let pos_i = Vec3::new(
+                                bodies_data.bodies[i][0],
+                                bodies_data.bodies[i][1],
+                                bodies_data.bodies[i][2],
                             );
-                            let d = pos_j - pos_i;
-
-                            // Q1 + Q2: in front of i, towards the Sun, and closer than the Sun
-                            let along = d.dot(sun_dir);
-                            if along <= 0.0 || along > sun_dist {
+                            let radius_i = bodies_data.bodies[i][3];
+                            if radius_i == 0.0 {
                                 continue;
                             }
-                            // Q3: inside the tube (it widens a little: the Sun is a disc, not a point)
-                            let perp = (d - sun_dir * along).length();
-                            let reach = radius_j + outer_i + along * sun_radius / sun_dist;
-                            if perp < reach {
-                                mask |= 1 << j;
+                            // The whole body, atmosphere included (factor 0 = no atmosphere → just the body)
+                            let outer_i = radius_i * bodies_data.atmospheres[i][3].max(1.0);
+
+                            let to_sun = sun_pos - pos_i;
+                            let sun_dist = to_sun.length();
+                            let sun_dir = to_sun / sun_dist;
+
+                            let mut mask = 0u32;
+                            for j in 1..16 {
+                                let radius_j = bodies_data.bodies[j][3];
+                                if j == i || radius_j == 0.0 {
+                                    continue;
+                                }
+                                let pos_j = Vec3::new(
+                                    bodies_data.bodies[j][0],
+                                    bodies_data.bodies[j][1],
+                                    bodies_data.bodies[j][2],
+                                );
+                                let d = pos_j - pos_i;
+
+                                // Q1 + Q2: in front of i, towards the Sun, and closer than the Sun
+                                let along = d.dot(sun_dir);
+                                if along <= 0.0 || along > sun_dist {
+                                    continue;
+                                }
+                                // Q3: inside the tube (it widens a little: the Sun is a disc, not a point)
+                                let perp = (d - sun_dir * along).length();
+                                let reach = radius_j + outer_i + along * sun_radius / sun_dist;
+                                if perp < reach {
+                                    mask |= 1 << j;
+                                }
                             }
+                            bodies_data.blockers[i][0] = mask;
                         }
-                        bodies_data.blockers[i][0] = mask;
-                    }
 
-                    let stale = renderer
-                        .draw_frame(
-                            // Mesh planets, or none (the ray pass draws them)
-                            if self.show_meshes { &pushes } else { &[] },
-                            &ray_push,
-                            self.retro,
-                            if self.half_res { 0.75 } else { 1.0 },
-                            &bodies_data,
-                            &egui_triangles,
-                            pixels_per_point,
-                        )
-                        .unwrap();
+                        let stale = renderer
+                            .draw_frame(
+                                // Mesh planets, or none (the ray pass draws them)
+                                if self.show_meshes { &pushes } else { &[] },
+                                &ray_push,
+                                self.retro,
+                                if self.half_res { 0.75 } else { 1.0 },
+                                &bodies_data,
+                                &egui_triangles,
+                                pixels_per_point,
+                            )
+                            .unwrap();
 
-                    // The swapchain no longer matches the window (driver said OUT_OF_DATE / SUBOPTIMAL): rebuild it
-                    if stale {
-                        if let Some(window) = &self.window {
-                            renderer.recreate_swapchain(window).unwrap();
+                        // The swapchain no longer matches the window (driver said OUT_OF_DATE / SUBOPTIMAL): rebuild it
+                        if stale {
+                            if let Some(window) = &self.window {
+                                renderer.recreate_swapchain(window).unwrap();
+                            }
                         }
                     }
                 }
