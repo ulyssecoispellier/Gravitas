@@ -118,6 +118,8 @@ pub struct BodiesUniform {
     /// Eclipse culling: bit j of `.x` = body j might hide the Sun from this body (0 = nothing to check).
     /// y, z, w unused (each uniform array element takes 16 bytes)
     pub blockers: [[u32; 4]; MAX_BODIES],
+    /// Orientation of each body as a rotation quaternion (x, y, z, w): axial tilt then spin. (0, 0, 0, 1) = no rotation
+    pub spins: [[f32; 4]; MAX_BODIES],
 }
 
 /// Owns every Vulkan object. Created once by `new`, cleaned up by `Drop`.

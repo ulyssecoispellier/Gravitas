@@ -191,7 +191,7 @@ Physically based light with multiple bounces.
 | Real average albedos for every body's base colour (Moon ≈ 0.12, Venus ≈ 0.75, Europa ≈ 0.65…), needed for physical bounces | ⬜ |
 | Texture array: one layer per body (planets + moons), `colours.w` = layer index; base colour kept as albedo for bounces | ⬜ |
 | Real maps for every body (Solar System Scope; NASA/USGS for Galilean moons, Titan, Triton) + normal maps for rocky bodies | ⬜ |
-| Axial tilt + rotation per planet (Earth 23.4°, Venus upside down, Uranus on its side; real day lengths), textures turning with them | ⬜ |
+| Axial tilt + rotation per planet (Earth 23.4°, Venus upside down, Uranus on its side; real day lengths), textures turning with them | ✅ |
 | Major moons on rails: Moon, Io, Europa, Ganymede, Callisto, Titan, Triton (retrograde) | ✅ |
 | More moons (Phobos & Deimos, …): needs more than 16 body slots | ⬜ |
 | Tilted moon orbits: an inclination per moon (Moon ≈ 5° to the ecliptic, so eclipses are rare; Triton ≈ 157°), plus each planet's axial tilt for its equatorial moons | ⬜ |

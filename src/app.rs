@@ -1,14 +1,13 @@
 //! The application: owns the window, the simulation and the renderer, and reacts to events.
 
 use bytemuck::Zeroable;
-use glam::{DVec3, Mat4, Vec3};
+use glam::{DQuat, DVec3, Mat4, Vec3};
 use std::f64::consts::TAU;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::raw_window_handle::HasWindowHandle;
 use winit::window::{Window, WindowId};
 
 use crate::camera::Camera;
@@ -39,6 +38,10 @@ struct BodyData {
     atmosphere: [f32; 4],
     /// Haze (Mie: dust, droplets): rgb = scattering strength per colour (β), w = forward bias g (0 = even, → 1 = forward)
     haze: [f32; 4],
+    /// Axial tilt (degrees): angle between the spin axis and the orbit's axis. Above 90° = upside down (spins backwards)
+    tilt: f64,
+    /// Rotation period (Earth days, sidereal): time for one full turn on itself
+    day: f64,
 }
 
 const BODIES: [BodyData; 8] = [
@@ -50,6 +53,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.6, 0.58, 0.55],
         atmosphere: [0.0, 0.0, 0.0, 0.0],
         haze: [0.0, 0.0, 0.0, 0.0],
+        tilt: 0.03,
+        day: 58.65,
     },
     BodyData {
         name: "Venus",
@@ -59,6 +64,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.9, 0.8, 0.55],
         atmosphere: [6.0, 5.0, 3.5, 1.12],
         haze: [2.0, 2.0, 1.8, 0.7],
+        tilt: 177.4,
+        day: 243.0,
     },
     BodyData {
         name: "Earth",
@@ -68,6 +75,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.3, 0.5, 0.9],
         atmosphere: [1.5, 3.6, 8.8, 1.15],
         haze: [0.8, 0.8, 0.8, 0.76],
+        tilt: 23.44,
+        day: 0.9973,
     },
     BodyData {
         name: "Mars",
@@ -77,6 +86,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.8, 0.4, 0.25],
         atmosphere: [0.6, 0.35, 0.2, 1.06],
         haze: [0.3, 0.4, 0.6, 0.8],
+        tilt: 25.19,
+        day: 1.026,
     },
     BodyData {
         name: "Jupiter",
@@ -86,6 +97,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.85, 0.7, 0.5],
         atmosphere: [2.0, 1.6, 1.0, 1.05],
         haze: [0.5, 0.45, 0.4, 0.7],
+        tilt: 3.13,
+        day: 0.4135,
     },
     BodyData {
         name: "Saturn",
@@ -95,6 +108,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.9, 0.8, 0.55],
         atmosphere: [2.0, 1.7, 1.1, 1.05],
         haze: [0.5, 0.45, 0.4, 0.7],
+        tilt: 26.73,
+        day: 0.444,
     },
     BodyData {
         name: "Uranus",
@@ -104,6 +119,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.6, 0.85, 0.9],
         atmosphere: [0.8, 2.5, 3.0, 1.08],
         haze: [0.2, 0.2, 0.2, 0.7],
+        tilt: 97.77,
+        day: 0.718,
     },
     BodyData {
         name: "Neptune",
@@ -113,6 +130,8 @@ const BODIES: [BodyData; 8] = [
         colour: [0.3, 0.45, 0.95],
         atmosphere: [0.6, 1.8, 5.0, 1.08],
         haze: [0.2, 0.2, 0.2, 0.7],
+        tilt: 28.32,
+        day: 0.671,
     },
 ];
 
@@ -626,6 +645,10 @@ impl ApplicationHandler for App {
 
                         // Every body's position + radius, for the shadow rays (unused slots stay at radius 0)
                         let mut bodies_data = BodiesUniform::zeroed();
+                        // Every slot starts with "no rotation" (x, y, z, w) = (0, 0, 0, 1). All zeros would squash vectors to 0
+                        for i in 0..16 {
+                            bodies_data.spins[i] = [0.0, 0.0, 0.0, 1.0];
+                        }
                         for (i, body) in self.bodies.iter().enumerate().take(MAX_BODIES) {
                             let pos = body.pos() - eye;
                             bodies_data.bodies[i] = [
@@ -642,6 +665,15 @@ impl ApplicationHandler for App {
                             ];
                             bodies_data.atmospheres[i] = self.atmospheres[i];
                             bodies_data.haze[i] = self.haze[i];
+                            // Planets (slots 1..8): orientation = lean by the axial tilt, then turn on the spin axis
+                            if i >= 1 && i <= 8 {
+                                let data = &BODIES[i - 1];
+                                // Turns done so far: days elapsed (sim_time is in years) / length of one day, times one full turn
+                                let angle = ((self.sim_time * 365.25) / data.day) * TAU;
+                                let q = DQuat::from_rotation_x(data.tilt.to_radians())
+                                    * DQuat::from_rotation_z(angle);
+                                bodies_data.spins[i] = q.as_quat().to_array();
+                            }
                         }
 
                         // Moons on rails, in slots 9..15 (position from body_pos, relative to the camera)

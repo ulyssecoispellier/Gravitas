@@ -20,6 +20,7 @@ layout(set = 0, binding = 1) uniform Bodies {
     vec4 atmospheres[16]; // rgb = scattering strength per colour (β), w = outer radius ÷ planet radius (0 = none)
     vec4 haze[16];        // rgb = Mie β (dust, droplets), w = forward bias g
     uvec4 blockers[16];   // eclipse culling: bit j of .x = body j might hide the Sun from this body
+    vec4 spins[16];       // orientation quaternion (x, y, z, w): axial tilt then spin; (0,0,0,1) = none
 } all_bodies;
 
 layout(set = 0, binding = 2) uniform sampler2D sky;
@@ -103,9 +104,19 @@ float sun_visibility(vec3 point, int skip) {
     return vis;
 }
 
+// Turns vector `v` by the rotation quaternion `q` (x, y, z, w). Opposite rotation: vec4(-q.xyz, q.w)
+vec3 rotate(vec4 q, vec3 v) {
+    vec3 t = 2.0 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
 // Surface colour of body `index` at `point`: its texture where it has one (colours.w = 1), else its base colour
 vec3 albedo(int index, vec3 point) {
+    // The planet is turned by spins[index]: turn the normal back the opposite way to find which spot
+    // of the (unturned) map is here
+    vec4 q = vec4(-all_bodies.spins[index].xyz, all_bodies.spins[index].w);
     vec3 normal = normalize(point - all_bodies.bodies[index].xyz);
+    normal = rotate(q, normal);
     float pu = atan(normal.y, normal.x) / (2.0 * PI);
     float pv = acos(clamp(normal.z, -1.0, 1.0)) / PI;
     float layer = float(index - 1);
