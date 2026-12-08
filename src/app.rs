@@ -2,7 +2,7 @@
 
 use bytemuck::Zeroable;
 use glam::{DQuat, DVec3, Mat4, Vec3};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -681,6 +681,11 @@ impl ApplicationHandler for App {
                             let slot = 1 + BODIES.len() + m;
                             let pos = Self::body_pos(&self.bodies, self.sim_time, slot) - eye;
 
+                            // Tidal locking: the moon turns once per orbit, so its near side (map centre, local +X)
+                            // always faces the planet, which is half a turn (π) from the moon's orbit angle
+                            let angle = TAU * self.sim_time / moon.period;
+                            let q = DQuat::from_rotation_z(angle + PI);
+
                             bodies_data.bodies[slot] =
                                 [pos.x as f32, pos.y as f32, pos.z as f32, moon.radius as f32];
                             bodies_data.colours[slot] =
@@ -693,6 +698,7 @@ impl ApplicationHandler for App {
                             ];
                             bodies_data.haze[slot] =
                                 [moon.haze[0], moon.haze[1], moon.haze[2], moon.haze[3]];
+                            bodies_data.spins[slot] = q.as_quat().to_array();
                         }
 
                         // Eclipse culling: for each body i, the bodies j close enough to the line i → Sun

@@ -195,8 +195,8 @@ Physically based light with multiple bounces.
 | Major moons on rails: Moon, Io, Europa, Ganymede, Callisto, Titan, Triton (retrograde) | ✅ |
 | More moons (Phobos & Deimos, …): needs more than 16 body slots | ⬜ |
 | Tilted moon orbits: an inclination per moon (Moon ≈ 5° to the ecliptic, so eclipses are rare; Triton ≈ 157°), plus each planet's axial tilt for its equatorial moons | ⬜ |
-| Moons spin too: each has its own rotation, and its texture turns with it | ⬜ |
-| Tidal locking: the Moon, the Galilean moons, Titan and Triton spin exactly once per orbit, so they always show the same face to their planet | ⬜ |
+| Moons spin too: each has its own rotation, and its texture turns with it | ✅ |
+| Tidal locking: the Moon, the Galilean moons, Titan and Triton spin exactly once per orbit, so they always show the same face to their planet | ✅ |
 | Elliptical moon orbits (eccentricity) + the direction the tilt points (ascending node), from real orbital elements | ⬜ |
 | Real orbital elements for the planets too (eccentricity, inclination), so they start where they really are on a given date | ⬜ |
 | Saturn's rings: flat disk mesh + transparent striped texture | ⬜ |
