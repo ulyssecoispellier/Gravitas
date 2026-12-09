@@ -12,7 +12,7 @@ layout(set = 0, binding = 2) uniform sampler2D bloom_h;
 
 // Same layout as `PostPushConstants` in renderer.rs
 layout(push_constant) uniform Push {
-    vec4 settings; // x = retro dithering on (1) / off (0), y = render scale (1.0 full, 0.75 with H)
+    vec4 settings; // x = retro dithering on (1) / off (0), y = render scale (1.0 full, 0.75 with H), z = exposure
 } push;
 
 // 4×4 Bayer matrix: thresholds 0..15, ordered so neighbouring pixels get very different values
@@ -65,13 +65,13 @@ void main() {
         vec2 scene_uv = uv * push.settings.y;
         vec3 colour = texture(scene, scene_uv).rgb;
         colour += bloom(scene_uv) * BLOOM_STRENGTH;
-        out_color = vec4(tone_map(colour), 1.0);
+        out_color = vec4(tone_map(colour * push.settings.z), 1.0);
         return;
     }
 
     // Big retro pixels: every PIXEL_SIZE × PIXEL_SIZE block reads the same scene pixel
     ivec2 block = ivec2(gl_FragCoord.xy / PIXEL_SIZE * push.settings.y);
-    vec3 colour = tone_map(texelFetch(scene, ivec2(vec2(block) * PIXEL_SIZE * push.settings.y), 0).rgb);
+    vec3 colour = tone_map(texelFetch(scene, ivec2(vec2(block) * PIXEL_SIZE * push.settings.y), 0).rgb * push.settings.z);
 
     // Work in sRGB (what the screen shows), so the pattern looks even to the eye
     vec3 srgb = pow(colour, vec3(1.0 / 2.2));

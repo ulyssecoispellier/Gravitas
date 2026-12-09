@@ -103,7 +103,7 @@ pub struct RayPushConstants {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PostPushConstants {
-    /// x = retro dithering on (1.0) / off (0.0), y = render scale of the 3D scene, z w = unused
+    /// x = retro dithering on (1.0) / off (0.0), y = render scale of the 3D scene, z = exposure, w = unused
     pub settings: [f32; 4],
 }
 
@@ -238,6 +238,8 @@ pub struct Renderer {
     egui_buffers: Option<(vk::Buffer, vk::DeviceMemory, vk::Buffer, vk::DeviceMemory)>,
     /// The memory behind `bodies_buffer` (CPU-writable, updated every frame)
     bodies_memory: vk::DeviceMemory,
+    /// Brightness multiplier applied in the post pass before tone mapping (1.0 = unchanged); auto-exposure drives it
+    pub exposure: f32,
 }
 
 impl Renderer {
@@ -691,6 +693,7 @@ impl Renderer {
             bodies_buffer,
             egui_buffers,
             bodies_memory,
+            exposure: 1.0,
         })
     }
 }
@@ -1071,7 +1074,7 @@ impl Renderer {
 
             // Settings for bloom.frag and post.frag: x = retro on/off, y = render scale
             let post_push = PostPushConstants {
-                settings: [if retro { 1.0 } else { 0.0 }, res_multiplier, 0.0, 0.0],
+                settings: [if retro { 1.0 } else { 0.0 }, res_multiplier, self.exposure, 0.0],
             };
 
             // Bloom pass 1: bright light of the scene blurred along x, drawn into bloom_image
