@@ -292,7 +292,7 @@ pub struct App {
     panning: bool,
     /// Mouse position at the previous `CursorMoved` event
     last_cursor: (f64, f64),
-    /// Simulated seconds per real second (time speed)
+    /// Simulated years per real second (time speed): ← / → halve / double it
     sim_speed: f64,
     /// Retro dithering post-effect on/off (C key)
     retro: bool,
@@ -429,55 +429,75 @@ impl ApplicationHandler for App {
                 if let (Some(state), Some(window)) = (&mut self.egui_state, &self.window) {
                     let mut egui_outputs =
                         self.egui_ctx.run_ui(state.take_egui_input(window), |ui| {
-                            egui::Window::new("Celestial Bodies").show(ui.ctx(), |ui| {
-                                // The Sun (slot 0), highlighted while the camera follows it
-                                if ui
-                                    .selectable_label(
-                                        if self.focus == 0 { true } else { false },
-                                        "Sun",
-                                    )
-                                    .clicked()
-                                {
-                                    // Only remember it: `self` is still borrowed by egui here
-                                    selected_body = Some(0);
-                                }
-                                // One entry per planet: index in BODIES + 1 = GPU slot (1..8)
-                                ui.collapsing("Planets", |planets_ui| {
-                                    for body_idx in 0..BODIES.len() {
-                                        if planets_ui
-                                            .selectable_label(
-                                                if self.focus == body_idx + 1 {
-                                                    true
-                                                } else {
-                                                    false
-                                                },
-                                                BODIES[body_idx].name,
-                                            )
-                                            .clicked()
-                                        {
-                                            selected_body = Some(body_idx + 1);
-                                        }
+                            // Fixed 180-point width (egui's default is 320); it only grows taller when a section opens
+                            egui::Window::new("Celestial Bodies")
+                                .resizable(false)
+                                .default_width(180.0)
+                                .show(ui.ctx(), |ui| {
+                                    // The Sun (slot 0), highlighted while the camera follows it
+                                    if ui
+                                        .selectable_label(
+                                            if self.focus == 0 { true } else { false },
+                                            "Sun",
+                                        )
+                                        .clicked()
+                                    {
+                                        // Only remember it: `self` is still borrowed by egui here
+                                        selected_body = Some(0);
                                     }
-                                });
-                                // One entry per moon: index in MOONS + 9 = GPU slot (9..15)
-                                ui.collapsing("Satelites", |satelites_ui| {
-                                    for body_idx in 0..MOONS.len() {
-                                        if satelites_ui
-                                            .selectable_label(
-                                                if self.focus == body_idx + 9 {
-                                                    true
-                                                } else {
-                                                    false
-                                                },
-                                                MOONS[body_idx].name,
-                                            )
-                                            .clicked()
-                                        {
-                                            selected_body = Some(body_idx + 9);
+                                    // One entry per planet: index in BODIES + 1 = GPU slot (1..8)
+                                    ui.collapsing("Planets", |planets_ui| {
+                                        for body_idx in 0..BODIES.len() {
+                                            if planets_ui
+                                                .selectable_label(
+                                                    if self.focus == body_idx + 1 {
+                                                        true
+                                                    } else {
+                                                        false
+                                                    },
+                                                    BODIES[body_idx].name,
+                                                )
+                                                .clicked()
+                                            {
+                                                selected_body = Some(body_idx + 1);
+                                            }
                                         }
-                                    }
+                                    });
+                                    // One entry per moon: index in MOONS + 9 = GPU slot (9..15)
+                                    ui.collapsing("Satelites", |satelites_ui| {
+                                        for body_idx in 0..MOONS.len() {
+                                            if satelites_ui
+                                                .selectable_label(
+                                                    if self.focus == body_idx + 9 {
+                                                        true
+                                                    } else {
+                                                        false
+                                                    },
+                                                    MOONS[body_idx].name,
+                                                )
+                                                .clicked()
+                                            {
+                                                selected_body = Some(body_idx + 9);
+                                            }
+                                        }
+                                    });
                                 });
-                            });
+                            // Time speed, pinned to the top-right corner so the bodies list never covers it
+                            egui::Window::new("Time")
+                                .resizable(false)
+                                .default_width(180.0)
+                                .anchor(egui::Align2::RIGHT_TOP, [-10.0, 10.0])
+                                .show(ui.ctx(), |ui| {
+                                    ui.label(format!("Years/Second : {:.3}", self.sim_speed));
+                                    ui.label(format!(
+                                        "Days/Second : {:.3}",
+                                        self.sim_speed * 365.25
+                                    ));
+                                    ui.label(format!(
+                                        "Hours/Second : {:.3}",
+                                        self.sim_speed * 365.25 * 24.0
+                                    ));
+                                });
                         });
 
                     // Cursor shape, clipboard… that egui asked the OS for
